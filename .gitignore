@@ -1,0 +1,5 @@
+.env
+workspace/
+certs/*
+!certs/.gitkeep
+.DS_Store

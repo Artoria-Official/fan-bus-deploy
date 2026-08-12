@@ -1,0 +1,47 @@
+services:
+  fan-bus:
+    build:
+      context: ../workspace/src
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      DATABASE_PATH: /app/data/fan-bus.sqlite
+    # 只在 compose 内网暴露，公网访问一律经过 nginx
+    expose:
+      - "3000"
+    volumes:
+      - fan_bus_data:/app/data
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/api/leaderboard?songKey=health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  nginx:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    depends_on:
+      fan-bus:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      SERVER_NAME: ${SERVER_NAME:?SERVER_NAME 未设置，检查 .env}
+      # 只替换 SERVER_NAME，避免 envsubst 吃掉 nginx 自己的 $host / $remote_addr 等变量
+      NGINX_ENVSUBST_FILTER: SERVER_NAME
+    volumes:
+      - ../nginx/default.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ../certs:/etc/nginx/certs:ro
+
+volumes:
+  fan_bus_data:
