@@ -5,6 +5,7 @@ server {
     listen 80;
     listen [::]:80;
     server_name ${SERVER_NAME};
+    server_tokens off;
 
     location / {
         return 301 https://$host$request_uri;
@@ -16,6 +17,7 @@ server {
     listen [::]:443 ssl;
     http2 on;
     server_name ${SERVER_NAME};
+    server_tokens off;
 
     ssl_certificate     /etc/nginx/certs/server.pem;
     ssl_certificate_key /etc/nginx/certs/server.key;
@@ -26,21 +28,53 @@ server {
 
     client_max_body_size 2m;
 
+    # HSTS。max-age 先给 1 天：证书是阿里云免费证书、3 个月手动换一次，
+    # 万一忘记续期，长 max-age 会让回头客的浏览器直接拒绝访问且无法点「继续」。
+    # 等续期流程稳定（或换成自动续期）后再调到 31536000。
+    # 没加 includeSubDomains：将来上没证书的子域会被一起锁死。
+    # 注意 nginx 的 add_header 不会被有自己 add_header 的 location 继承，
+    # 所以下面 /_next/static/ 里必须把这条重复一遍。
+    add_header Strict-Transport-Security "max-age=86400" always;
+
     # 走 Docker 内置 DNS 动态解析上游，避免应用容器重建后 IP 变化导致 502。
     # 用变量做 proxy_pass 时 nginx 不再重写 URI，所以要显式补 $request_uri。
     resolver 127.0.0.11 valid=10s ipv6=off;
     set $upstream http://fan-bus:3000;
 
+    # 兜底压缩：Next.js 生产默认 compress: true，上游一般已经压过，
+    # nginx 见到 Content-Encoding 就会跳过，不会重复压。这里保证万一
+    # 上游关掉压缩时仍然有 gzip。Next 给 .js 发的是 text/javascript，
+    # 只写 application/javascript 会漏掉，两个都列上。
     gzip on;
     gzip_min_length 1024;
-    gzip_types text/plain text/css application/javascript application/json image/svg+xml;
+    gzip_vary on;
+    # 默认 gzip_proxied off 会在请求带 Via 头时（套 CDN/SLB）关掉压缩
+    gzip_proxied any;
+    gzip_types
+        text/plain
+        text/css
+        text/javascript
+        application/javascript
+        application/json
+        application/xml
+        image/svg+xml
+        font/woff2;
 
     # Next.js 构建产物带内容哈希，可以长期缓存
     location /_next/static/ {
         proxy_pass $upstream$request_uri;
         proxy_http_version 1.1;
-        proxy_set_header Host $host;
+        proxy_set_header Host              $host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        # Next.js 自己也会发 Cache-Control，add_header 是追加不是覆盖，
+        # 不先 hide 掉响应里会出现两个同名头。
+        proxy_hide_header Cache-Control;
         add_header Cache-Control "public, max-age=31536000, immutable";
+        # 本 location 有自己的 add_header，server 级的不会被继承，重复一遍
+        add_header Strict-Transport-Security "max-age=86400" always;
     }
 
     location / {
@@ -50,8 +84,9 @@ server {
         proxy_set_header X-Real-IP         $remote_addr;
         proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_set_header Upgrade           $http_upgrade;
-        proxy_set_header Connection        "upgrade";
+        # 应用没有 WebSocket。之前无条件下发 Connection: upgrade，而普通请求的
+        # $http_upgrade 为空（nginx 会省略 Upgrade 头），等于给上游发了个不合法的
+        # 组合，还会打断 keep-alive，所以去掉。将来真要上 WS 再配 map。
         proxy_read_timeout 60s;
     }
 }

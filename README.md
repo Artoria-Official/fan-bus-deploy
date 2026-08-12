@@ -100,9 +100,14 @@ docker volume ls | grep fan_bus
 | 发布新版本 | 改 `.env` 的 `APP_REF`（或保持 `main`），`./deploy.sh` |
 | 只改部署配置 | 改本仓库文件后 `./deploy.sh` |
 | 换域名 | 改 `.env` 的 `SERVER_NAME`，`./deploy.sh` |
-| 换证书 | 覆盖 `$CERTS_DIR` 下两个文件，`docker compose -f docker/docker-compose.yml restart nginx` |
-| 看日志 | `docker compose -f docker/docker-compose.yml logs -f` |
-| 停服务 | `docker compose -f docker/docker-compose.yml down`（**不加 `-v`**，加了会删数据卷） |
+| 换证书 | 覆盖 `$CERTS_DIR` 下两个文件，`docker compose --env-file .env -f docker/docker-compose.yml restart nginx` |
+| 看日志 | `docker compose --env-file .env -f docker/docker-compose.yml logs -f` |
+| 停服务 | `docker compose --env-file .env -f docker/docker-compose.yml down`（**不加 `-v`**，加了会删数据卷） |
+
+> ⚠️ 手敲 `docker compose` 时 **`--env-file .env` 不能省，且必须在仓库根目录执行**。
+> compose 的 project directory 是 compose 文件所在的 `docker/` 而不是仓库根目录，
+> 根目录的 `.env` 不会被自动加载；漏了它项目名会退化成 `docker`，指向一个空的
+> `docker_fan_bus_data` 卷。`deploy.sh` 里已经带上了，走脚本不用管。
 
 `APP_REF` 支持分支、tag 和 commit，填 commit 或 tag 即可回滚到指定版本。
 
@@ -122,6 +127,7 @@ docker volume ls | grep fan_bus
 但删卷或换服务器会丢。备份：
 
 ```bash
+. ./.env                     # 交互 shell 里 COMPOSE_PROJECT_NAME 是空的，先读进来
 docker run --rm -v "${COMPOSE_PROJECT_NAME}_fan_bus_data:/data:ro" \
   -v "$PWD:/backup" alpine \
   tar czf /backup/fan-bus-data-$(date +%F).tar.gz -C /data .

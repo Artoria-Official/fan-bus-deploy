@@ -5,7 +5,9 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT"
 
-COMPOSE="docker compose -f docker/docker-compose.yml"
+# --env-file 不能省：compose 的 project directory 是 compose 文件所在的 docker/，
+# 不是仓库根目录，所以根目录的 .env 不会被自动加载。
+COMPOSE="docker compose --env-file .env -f docker/docker-compose.yml"
 
 # ---- 1. 校验配置 ----
 if [ ! -f .env ]; then
@@ -61,7 +63,9 @@ else
 fi
 
 git -C "$SRC" checkout --detach --force "$TARGET"
-git -C "$SRC" clean -fd
+# -x 一起清掉 gitignore 的残留（node_modules、.next 等）。构建在 Docker 里做、
+# 数据库在命名卷里，workspace/src 不需要留任何未跟踪文件，否则会在服务器上越堆越大。
+git -C "$SRC" clean -fdx
 echo "    已切到 $(git -C "$SRC" log -1 --format='%h %s')"
 
 # ---- 3. 用部署仓库的构建文件覆盖源码自带的 ----
@@ -71,7 +75,19 @@ cp docker/.dockerignore "$SRC/.dockerignore"
 
 # ---- 4. 构建并启动 ----
 echo "==> 构建并启动（项目名 ${COMPOSE_PROJECT_NAME}）"
-$COMPOSE up -d --build
+# nginx 的 depends_on 用了 service_healthy，所以这一步自己就会等应用健康；
+# 失败时 compose 只会甩一句 "dependency failed to start"，这里补上应用日志。
+if ! $COMPOSE up -d --build; then
+  echo "启动失败，应用最近日志：" >&2
+  $COMPOSE logs --tail 50 fan-bus >&2
+  exit 1
+fi
+
+# nginx 的配置模板是 bind mount：文件内容变了不会进 compose 的 config hash，
+# 容器不会被重建；而官方镜像的 envsubst 只在容器启动时渲染一次。
+# 所以显式强制重建 nginx，保证改了 default.conf.template 一定生效。
+echo "==> 重建 nginx 以应用配置模板"
+$COMPOSE up -d --force-recreate nginx
 
 # ---- 5. 等健康检查 ----
 echo "==> 等待应用健康检查"

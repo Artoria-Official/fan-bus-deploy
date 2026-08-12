@@ -1,3 +1,8 @@
+# 项目名决定数据卷的真实名字（<name>_fan_bus_data），必须固定。
+# 不写这行的话，直接手敲 docker compose -f docker/docker-compose.yml 会退化成
+# 用目录名 "docker" 当项目名，指向一个空卷 —— 表现为排行榜数据全没了。
+name: ${COMPOSE_PROJECT_NAME:?COMPOSE_PROJECT_NAME 未设置，命令请加 --env-file .env}
+
 services:
   fan-bus:
     build:
