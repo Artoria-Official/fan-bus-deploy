@@ -36,11 +36,11 @@
 │   └── docker-compose.yml
 ├── nginx/
 │   └── default.conf.template    # 启动时用 .env 的 SERVER_NAME 渲染
-├── certs/                       # 证书，不入 git
-│   ├── server.pem
-│   └── server.key
 └── workspace/src/               # deploy.sh 自动 clone 的源码，不入 git
 ```
+
+证书不在本仓库内，放在 `.env` 里 `CERTS_DIR` 指定的绝对路径（默认 `/etc/ssl/fan-bus`），
+运行时只读挂载进 nginx 容器的 `/etc/nginx/certs`。这样私钥不会有被误提交的风险。
 
 ## 首次部署
 
@@ -54,14 +54,18 @@ cp .env.example .env
 vim .env                     # 重点确认 COMPOSE_PROJECT_NAME，见下方警告
 ```
 
-放置证书 —— 在阿里云 SSL 证书控制台下载 **Nginx** 格式，解压后重命名放入 `certs/`：
+放置证书 —— 在阿里云 SSL 证书控制台下载 **Nginx** 格式，解压后重命名放到 `CERTS_DIR`：
 
 ```bash
-mkdir -p certs
-cp /path/to/xxx.pem certs/server.pem     # 证书链
-cp /path/to/xxx.key certs/server.key     # 私钥
-chmod 600 certs/server.key
+sudo mkdir -p /etc/ssl/fan-bus
+sudo cp /path/to/xxx.pem /etc/ssl/fan-bus/server.pem     # 证书链
+sudo cp /path/to/xxx.key /etc/ssl/fan-bus/server.key     # 私钥
+sudo chmod 644 /etc/ssl/fan-bus/server.pem
+sudo chmod 600 /etc/ssl/fan-bus/server.key
 ```
+
+证书是运行时挂载的，不打进镜像，所以跟构建没有先后依赖；但 `deploy.sh` 会在开头
+校验证书存在，缺文件直接退出，**先放证书再跑 deploy.sh**。
 
 然后：
 
@@ -96,7 +100,7 @@ docker volume ls | grep fan_bus
 | 发布新版本 | 改 `.env` 的 `APP_REF`（或保持 `main`），`./deploy.sh` |
 | 只改部署配置 | 改本仓库文件后 `./deploy.sh` |
 | 换域名 | 改 `.env` 的 `SERVER_NAME`，`./deploy.sh` |
-| 换证书 | 覆盖 `certs/` 两个文件，`docker compose -f docker/docker-compose.yml restart nginx` |
+| 换证书 | 覆盖 `$CERTS_DIR` 下两个文件，`docker compose -f docker/docker-compose.yml restart nginx` |
 | 看日志 | `docker compose -f docker/docker-compose.yml logs -f` |
 | 停服务 | `docker compose -f docker/docker-compose.yml down`（**不加 `-v`**，加了会删数据卷） |
 
@@ -109,6 +113,7 @@ docker volume ls | grep fan_bus
 | `APP_REPO` | `https://github.com/peter218/fan-bus-rhythm-rush` | 源码仓库地址 |
 | `APP_REF` | `main` | 要部署的分支 / tag / commit |
 | `SERVER_NAME` | `idolbus.cn www.idolbus.cn` | Nginx `server_name`，多个用空格分隔 |
+| `CERTS_DIR` | `/etc/ssl/fan-bus` | 证书目录**绝对路径**，需含 `server.pem` 和 `server.key` |
 | `COMPOSE_PROJECT_NAME` | `fan-bus-rhythm-rush` | 决定数据卷名，见上方警告 |
 
 ## 备份

@@ -22,10 +22,16 @@ set +a
 : "${APP_REF:?.env 缺少 APP_REF}"
 : "${SERVER_NAME:?.env 缺少 SERVER_NAME}"
 : "${COMPOSE_PROJECT_NAME:?.env 缺少 COMPOSE_PROJECT_NAME}"
+: "${CERTS_DIR:?.env 缺少 CERTS_DIR}"
 
-for cert in certs/server.pem certs/server.key; do
+case "$CERTS_DIR" in
+  /*) ;;
+  *) echo "CERTS_DIR 必须是绝对路径，当前为：$CERTS_DIR" >&2; exit 1 ;;
+esac
+
+for cert in "$CERTS_DIR/server.pem" "$CERTS_DIR/server.key"; do
   if [ ! -s "$cert" ]; then
-    echo "缺少证书文件 $cert（阿里云下载 Nginx 格式后重命名放入 certs/）" >&2
+    echo "缺少证书文件 ${cert}（阿里云下载 Nginx 格式后重命名放到 ${CERTS_DIR}/）" >&2
     exit 1
   fi
 done
@@ -64,7 +70,7 @@ cp docker/Dockerfile "$SRC/Dockerfile"
 cp docker/.dockerignore "$SRC/.dockerignore"
 
 # ---- 4. 构建并启动 ----
-echo "==> 构建并启动（项目名 $COMPOSE_PROJECT_NAME）"
+echo "==> 构建并启动（项目名 ${COMPOSE_PROJECT_NAME}）"
 $COMPOSE up -d --build
 
 # ---- 5. 等健康检查 ----

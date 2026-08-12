@@ -41,7 +41,7 @@ services:
       NGINX_ENVSUBST_FILTER: SERVER_NAME
     volumes:
       - ../nginx/default.conf.template:/etc/nginx/templates/default.conf.template:ro
-      - ../certs:/etc/nginx/certs:ro
+      - ${CERTS_DIR:?CERTS_DIR 未设置，检查 .env}:/etc/nginx/certs:ro
 
 volumes:
   fan_bus_data:
